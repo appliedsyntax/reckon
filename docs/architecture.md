@@ -50,15 +50,15 @@ text ─► prepare ─► lexer ─► classify ─► parser ─► eval ─�
    (a number with a compound unit and a display format), `Percent`,
    `Time(DateTime)` and `List` (numbers that share one unit, converted when
    the list is written). The statistics themselves are in `stats.rs`, on
-   plain numbers; two of its tests compare against NIST reference data
+   plain numbers; two of its tests validate against NIST reference data
    sets. The method-comparison fits (Passing-Bablok, Deming, and confidence
-   intervals for least squares) are checked against values computed in R
+   intervals for least squares) are validated against values computed in R
    by independent code. Student's t comes from the regularised incomplete
    beta function; Deming's jackknife leaves each point out by downdating
    the centred sums, so it costs O(n). `DocState` keeps the last
    Passing-Bablok fit with the two lists it came from, so its slope,
    intercept and intervals on four lines cost one fit. Bland-Altman
-   (`bland_altman`) is checked against the peak flow data of Bland and
+   (`bland_altman`) is validated against the peak flow data of Bland and
    Altman's 1986 paper.
 6. **format** (`value.rs`) handles grouping, precision, currency symbols,
    radix formats and date display.

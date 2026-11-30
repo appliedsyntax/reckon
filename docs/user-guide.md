@@ -228,6 +228,13 @@ The line is fitted by ordinary least squares. `count` and the functions in
 this table are only functions when followed by `(`, so a note such as
 `head count 12` still gives 12.
 
+**Validated against NIST.** The fit is validated against the NIST
+Statistical Reference Datasets. On the Norris data set, the slope,
+intercept, R² and the standard errors behind `slope_ci` and `intercept_ci`
+match NIST's certified values to at least 10 significant digits. The mean
+and standard deviation are validated on NIST's numerical-accuracy data sets
+NumAcc1, NumAcc2 and NumAcc4.
+
 ### Comparing two methods
 
 When x and y are the same quantity measured two ways, such as a reference
@@ -273,8 +280,12 @@ deming_intercept_ci(reference, new) → [-4.2115, 12.8468]
   average is the bias, and the limits of agreement (bias ∓ 1.96 standard
   deviations) are where 95% of differences fall. The intervals follow Bland
   and Altman (1986, 1999): Student's t on n − 1 degrees of freedom, with a
-  standard error of √(3s²/n) for each limit. The checks include the peak
-  flow data from their 1986 paper. The differences are in x's unit.
+  standard error of √(3s²/n) for each limit. It is validated against the
+  peak flow data from their 1986 paper. The differences are in x's unit.
+
+Least squares, Passing-Bablok and Deming, with their intervals, and
+Bland-Altman are validated against reference values computed in R by
+independent code.
 
 An interval is a list of two values, lower first. For Passing-Bablok and
 Deming, y is converted to x's unit, the slope has no unit, and the
@@ -415,7 +426,7 @@ still cancel later.
 | `holm(p-values)` | Holm's adjustment for many comparisons, in the order given |
 
 These names are functions only when followed by `(`, except `sigmoid`,
-`logit` and `log2`, which work like `sqrt`. All were checked against R.
+`logit` and `log2`, which work like `sqrt`. All were validated against R.
 
 ## Dates and times
 

@@ -23,7 +23,7 @@ Size is a rough guide: **S** is a day or less, **M** is a few days, **L** is a w
 
 ## Done in 0.4.0: method comparison
 
-- [x] **Confidence intervals for the line fit.** `slope_ci` and `intercept_ci`, 95%, Student's t; checked against the certified standard deviations of NIST Norris.
+- [x] **Confidence intervals for the line fit.** `slope_ci` and `intercept_ci`, 95%, Student's t; validated against the certified standard deviations of NIST Norris.
 - [x] **Passing-Bablok regression.** `pb_slope`, `pb_intercept` and their `_ci` intervals, up to 1,000 points.
 - [x] **Deming regression.** `deming_slope`, `deming_intercept` and their `_ci` intervals (jackknife), with an optional error ratio.
 - [x] **Validation.** All three against values computed in R by independent code (R's `lm`, Deming as the major axis of rescaled data, Passing-Bablok written from the 1983 paper).
@@ -35,13 +35,13 @@ Size is a rough guide: **S** is a day or less, **M** is a few days, **L** is a w
 
 - [x] **Units for AI work.** Parameters, tokens and FLOP as counts, FLOPS as a rate, `70B params`, `2T tokens`, and number formats (`bf16`, `fp8`, `int4`, …) in bytes.
 - [x] **Functions.** `sigmoid`, `logit`, `softmax`, `logsumexp`, `log2`, `perplexity`.
-- [x] **Evaluation statistics.** `accuracy_ci` (Wilson), `mcnemar`, `paired_ci`, `items_needed`, `holm`; checked against R.
+- [x] **Evaluation statistics.** `accuracy_ci` (Wilson), `mcnemar`, `paired_ci`, `items_needed`, `holm`; validated against R.
 - [x] **Errors instead of silence.** An unknown function call, or a near-miss of a unit stuck to a number (`989TFLOPZ`, "did you mean TFLOPS?"), is an error rather than a quietly wrong number. Other prose works as before.
 - [x] **Sample sheet "AI and GPU math".** Model memory, KV cache, training compute and days, serving cost, an API bill and a model comparison.
 
 ## Done in 0.5.0: Bland-Altman
 
-- [x] **Bland-Altman analysis.** `ba_bias`, `ba_limits` and the 95% confidence intervals of the bias and of each limit, checked against the peak flow data of the 1986 paper. Added to the "Method comparison" sample sheet. The plot comes with the charts below.
+- [x] **Bland-Altman analysis.** `ba_bias`, `ba_limits` and the 95% confidence intervals of the bias and of each limit, validated against the peak flow data of the 1986 paper. Added to the "Method comparison" sample sheet. The plot comes with the charts below.
 
 ## Done in 0.5.0: charts
 
