@@ -23,6 +23,8 @@ use crate::theme::{Pattern, Theme, ThemeChoice, THEMES};
 mod chrome;
 mod sheets_ui;
 use chrome::SettingsPanel;
+#[cfg(target_os = "macos")]
+pub use sheets_ui::sheets_dir;
 use sheets_ui::SheetsState;
 
 actions!(
@@ -428,6 +430,13 @@ pub struct Calc {
     window_title: SharedString,
     /// The quick-calc box: one line, nothing saved, Enter copies the result.
     quick: bool,
+    /// The floating window: one sheet, no sidebar, above other apps.
+    float: bool,
+    /// The last change came from the other window showing this sheet (see
+    /// `take_shared`): further ones join the same undo step.
+    shared_run: bool,
+    /// The sidebar's right-click menu: the sheet it is for, and where.
+    row_menu: Option<(String, Point<Pixels>)>,
     /// Quick box only: the window has been active, so losing focus closes it.
     was_active: bool,
     /// Editor font family (see `editor_font` in main.rs).
@@ -435,14 +444,26 @@ pub struct Calc {
     _subs: Vec<Subscription>,
 }
 
+/// Which window a [`Calc`] fills.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The main window, with the sidebar.
+    Main,
+    /// The floating window, opened on a sheet (a file name in the sheets
+    /// folder; None: the one it showed last).
+    Float(Option<String>),
+    /// The quick-calc box.
+    Quick,
+}
+
 impl Calc {
-    /// The main window (`quick == false`) or the quick-calc box.
     pub fn new(
         window: &mut Window,
         font: SharedString,
-        quick: bool,
+        kind: Kind,
         cx: &mut Context<Self>,
     ) -> Self {
+        let quick = kind == Kind::Quick;
         crate::trace("view: start");
         let engine = Engine::with_user_data();
         crate::trace("view: engine ready");
@@ -495,6 +516,9 @@ impl Calc {
             pending_bounds: None,
             window_title: SharedString::default(),
             quick,
+            float: matches!(kind, Kind::Float(_)),
+            shared_run: false,
+            row_menu: None,
             was_active: false,
             font,
             _subs: subs,
@@ -508,8 +532,13 @@ impl Calc {
                 async {}
             });
             calc._subs.extend([bounds_sub, quit_sub]);
+            sheets_ui::register(cx);
+            let start = match kind {
+                Kind::Float(file) => file,
+                _ => None,
+            };
             let text = calc
-                .init_sheets(window, cx)
+                .init_sheets(start, window, cx)
                 .unwrap_or_else(|| WELCOME.to_string());
             crate::trace("view: sheets loaded");
             calc.sel = text.len()..text.len();
@@ -948,6 +977,8 @@ impl Calc {
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.outputs = self.engine.evaluate(&self.text);
         self.save_sheet();
+        self.shared_run = false;
+        self.share_edit(cx);
         cx.notify();
     }
 
@@ -2715,6 +2746,10 @@ impl Render for Calc {
             .settings
             .as_ref()
             .map(|p| self.render_settings(p, &theme, cx));
+        let row_menu = self
+            .row_menu
+            .clone()
+            .map(|(file, pos)| self.render_row_menu(file, pos, &theme, cx));
         if !self.quick {
             let title: SharedString = format!("{} — Reckon", self.sheet_title()).into();
             if title != self.window_title {
@@ -2935,12 +2970,39 @@ impl Render for Calc {
             .children(picker)
             .children(settings)
             .children(chart_view)
+            .children(row_menu)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cursor_keeps_its_place_when_the_other_window_edits() {
+        use sheets_ui::map_offset;
+        let old = "rent = 1200\nfood = 300\ntotal = rent + food";
+        // Typed above the cursor: the cursor moves with its text.
+        let new = "rent = 1250\nfood = 300\ntotal = rent + food";
+        assert_eq!(map_offset(old, new, 20), 20);
+        let new = "rent = 12000\nfood = 300\ntotal = rent + food";
+        assert_eq!(map_offset(old, new, 20), 21);
+        // Typed below it: the cursor stays.
+        let new = "rent = 1200\nfood = 300\ntotal = rent + food + 50";
+        assert_eq!(map_offset(old, new, 5), 5);
+        // A line deleted above it.
+        let new = "food = 300\ntotal = rent + food";
+        assert_eq!(map_offset(old, new, old.len()), new.len());
+        // Inside the changed text: to the end of what replaced it.
+        let new = "rent = 9\nfood = 300\ntotal = rent + food";
+        assert_eq!(map_offset(old, new, 9), 8);
+        // Never inside a character.
+        let (old, new) = ("a € b", "a £ b");
+        let o = map_offset(old, new, 3);
+        assert!(new.is_char_boundary(o));
+        assert_eq!(map_offset("", "abc", 0), 0);
+        assert_eq!(map_offset("abc", "", 3), 0);
+    }
 
     /// "ab cd ef\nxy\n" with the first line wrapped before "cd" and "ef":
     /// segments "ab ", "cd ", "ef", then "xy", then the empty last line.

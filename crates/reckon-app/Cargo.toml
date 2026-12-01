@@ -14,3 +14,9 @@ reckon-core = { path = "../reckon-core", features = ["xlsx"] }
 # `runtime_shaders` compiles Metal shaders at startup, so building does not
 # require the separate Xcode Metal toolchain download.
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
+
+# The menu bar icon and the floating window's level are set through AppKit,
+# which GPUI does not expose. Both crates are already built as part of GPUI.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc = "0.2.7"
+raw-window-handle = "0.6.2"

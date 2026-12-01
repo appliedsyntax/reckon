@@ -272,7 +272,10 @@ The quick box is the same editor view (`Calc`) in a one-line mode: no sheet,
 no status bar, Enter copies the answer and closes the window, losing focus
 closes it. It opens as a GPUI pop-up window, which on macOS is a
 non-activating panel, so Reckon's main window does not jump in front of the
-app you were using.
+app you were using. When Reckon is hidden (⌘H), showing any of its windows
+unhides the whole app, main window included; so the box is opened unshown,
+set with `menubar::show_while_hidden` (`setCanHide: NO`), and then shown,
+which leaves Reckon hidden.
 
 The global shortcut is registered without extra crates (`hotkey.rs`):
 Carbon's `RegisterEventHotKey` on macOS (no accessibility permission),
@@ -280,6 +283,36 @@ Carbon's `RegisterEventHotKey` on macOS (no accessibility permission),
 offer global shortcuts to apps, so `reckon-app --quick` signals the running
 app over a Unix socket in the data folder; users bind that command in their
 desktop's keyboard settings.
+
+## Menu bar and floating window (macOS)
+
+The floating window is a third kind of `Calc` (`Kind::Float`): a sheet with
+no sidebar, opened as a GPUI pop-up window, which on macOS is a
+non-activating panel that tiling window managers do not manage.
+`menubar::keep_on_top` lowers it from the pop-up level to the floating
+level and stops it hiding when Reckon is not active. It remembers its sheet
+and frame as `float_sheet` and `float_window` in app.conf.
+
+Both windows save on every edit. After saving, a window passes its text to
+any other window showing the same sheet (`share_edit`, `take_shared`),
+which moves its cursor with the text around the change (`map_offset`) and
+records one undo step per run of the other window's edits. Polling the
+file still catches edits from other devices. A sheet open in the other
+window is not renamed to match its title when one window leaves it.
+
+The menu bar icon (`menubar.rs`) is an `NSStatusItem` made through the
+Objective-C runtime, since GPUI has none. Its menu is rebuilt from the
+sheets folder each time it opens (`menuNeedsUpdate:`); a click goes down a
+channel to the app, as the quick-calc shortcut does. On macOS closing the
+main window no longer quits; the Dock icon or the menu brings it back.
+
+Start at login (`login.rs`) writes a launch agent to
+`~/Library/LaunchAgents/io.appliedsyntax.reckon.login.plist` that runs
+`open -g -a Reckon.app --args --background`; turning it off deletes the file.
+A launch agent works for an unsigned app, which `SMAppService` may not.
+`--background` skips the main window, leaving the menu bar icon and the
+quick-calc shortcut. Each start rewrites the agent if it is on, so it follows
+the app if it moves.
 
 ## Themes
 
@@ -379,7 +412,9 @@ untrusted.
 
 ## Dependency policy
 
-The engine and CLI use only `std`. The app adds GPUI and nothing else.
+The engine and CLI use only `std`. The app adds GPUI and, on macOS, the
+`objc` and `raw-window-handle` crates that GPUI already builds on, for the
+menu bar icon and the floating window.
 Things that would normally pull in a crate are implemented in-tree instead:
 JSON reading, TZif parsing, calendar math, HTTP (through `curl`) and
 Windows time-zone lookup (one FFI call).

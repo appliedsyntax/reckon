@@ -2,12 +2,13 @@
 //! sheets, choosing the folder, and picking up changes that a sync tool
 //! (iCloud Drive, Dropbox, OneDrive, Syncthing, …) writes into the folder.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{
-    div, prelude::*, px, ClickEvent, Context, Entity, Focusable, FontWeight, MouseButton,
-    MouseDownEvent, PathPromptOptions, ScrollHandle, SharedString, Window,
+    div, prelude::*, px, ClickEvent, Context, Entity, EntityId, Focusable, FontWeight, MouseButton,
+    MouseDownEvent, PathPromptOptions, ScrollHandle, SharedString, WeakEntity, Window,
 };
 use reckon_core::{paths, sheets, sheets::Sheet};
 
@@ -41,9 +42,63 @@ fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
+thread_local! {
+    /// Every window showing sheets (the main window and the floating one),
+    /// so an edit in one shows in the other as it is typed.
+    static VIEWS: RefCell<Vec<WeakEntity<Calc>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Adds a window to the ones that share edits.
+pub(super) fn register(cx: &Context<Calc>) {
+    VIEWS.with(|v| {
+        let mut v = v.borrow_mut();
+        v.retain(|w| w.upgrade().is_some());
+        v.push(cx.weak_entity());
+    });
+}
+
+/// The other windows showing sheets.
+fn peers(me: EntityId) -> Vec<Entity<Calc>> {
+    VIEWS.with(|v| {
+        v.borrow()
+            .iter()
+            .filter_map(|w| w.upgrade())
+            .filter(|e| e.entity_id() != me)
+            .collect()
+    })
+}
+
+/// Where a position in `old` is once `old` has become `new`: before the
+/// change it stays, after it it moves with the text, and inside it it goes
+/// to the end of the new text. Always on a character boundary of `new`.
+pub(super) fn map_offset(old: &str, new: &str, o: usize) -> usize {
+    let (a, b) = (old.as_bytes(), new.as_bytes());
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let room = a.len().min(b.len()) - prefix;
+    let suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take(room)
+        .take_while(|(x, y)| x == y)
+        .count();
+    let mut r = if o <= prefix {
+        o
+    } else if o >= a.len() - suffix {
+        o - (a.len() - suffix) + (b.len() - suffix)
+    } else {
+        b.len() - suffix
+    };
+    r = r.min(b.len());
+    while !new.is_char_boundary(r) {
+        r -= 1;
+    }
+    r
+}
+
 /// The sheets folder: `sheets_folder` in app.conf, or `sheets` in the data
 /// folder.
-pub(super) fn sheets_dir() -> Option<PathBuf> {
+pub fn sheets_dir() -> Option<PathBuf> {
     crate::conf::get("sheets_folder")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
@@ -62,17 +117,23 @@ fn input_colors(t: &Theme) -> InputColors {
 impl Calc {
     /// Opens the sheets folder (moving the old single `document.reckon` into
     /// it on first run) and returns the text of the sheet to show.
+    /// `start`: the sheet the floating window opens on.
     pub(super) fn init_sheets(
         &mut self,
+        start: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<String> {
         let dir = sheets_dir()?;
         let legacy = paths::data_dir().map(|d| d.join("document.reckon"));
         let first = sheets::prepare(&dir, legacy.as_deref(), WELCOME).ok()?;
-        let current = crate::conf::get("current_sheet")
+        let current = start
+            .or_else(|| crate::conf::get(self.sheet_key()))
             .filter(|f| dir.join(f).exists())
             .unwrap_or(first);
+        if self.float {
+            crate::conf::set(&[(self.sheet_key(), current.clone())]);
+        }
         let text = sheets::read(&dir, &current).ok()?;
         let search = cx.new(|cx| TextInput::new("Search sheets", input_colors(&self.theme), cx));
         let sub = cx.subscribe_in(&search, window, Self::on_search_event);
@@ -84,7 +145,7 @@ impl Calc {
             dir,
             current,
             polls: 0,
-            open: crate::conf::get("sidebar").as_deref() != Some("hidden"),
+            open: !self.float && crate::conf::get("sidebar").as_deref() != Some("hidden"),
             search,
             selected: 0,
             trashed: None,
@@ -103,7 +164,15 @@ impl Calc {
             return;
         }
         s.seen_mtime = mtime(&s.dir.join(&s.current));
-        // Keep the sidebar entry current without re-reading the folder.
+        self.note_title();
+    }
+
+    /// Keeps the sidebar entry of the open sheet current without re-reading
+    /// the folder.
+    fn note_title(&mut self) {
+        let Some(s) = self.sheets.as_mut() else {
+            return;
+        };
         let title = sheets::title_of(&self.text);
         if let Some(i) = s.list.iter().position(|x| x.file == s.current) {
             let mut entry = s.list.remove(i);
@@ -128,28 +197,110 @@ impl Calc {
         sheets::search(&s.dir, &s.list, &q)
     }
 
+    /// The app.conf key that remembers this window's sheet.
+    pub(super) fn sheet_key(&self) -> &'static str {
+        if self.float {
+            "float_sheet"
+        } else {
+            "current_sheet"
+        }
+    }
+
+    /// The open sheet's file name.
+    pub fn current_sheet(&self) -> Option<String> {
+        self.sheets
+            .as_ref()
+            .map(|s| s.current.clone())
+            .filter(|f| !f.is_empty())
+    }
+
+    /// Whether another window has `file` open.
+    fn open_elsewhere(&self, file: &str, cx: &Context<Self>) -> bool {
+        let Some(dir) = self.sheets.as_ref().map(|s| &s.dir) else {
+            return false;
+        };
+        peers(cx.entity_id()).iter().any(|p| {
+            p.read(cx)
+                .sheets
+                .as_ref()
+                .is_some_and(|s| &s.dir == dir && s.current == file)
+        })
+    }
+
     /// Switches to `file`, first renaming the sheet being left to match its
-    /// title.
-    pub(super) fn open_sheet(&mut self, file: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(s) = self.sheets.as_mut() else {
+    /// title (unless the other window still shows it).
+    pub fn open_sheet(&mut self, file: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.sheets.as_ref().map(|s| s.current.clone()) else {
             return;
         };
-        if s.current == file {
+        if current == file {
             window.focus(&self.focus);
             return;
         }
+        let keep_name = self.open_elsewhere(&current, cx);
+        let key = self.sheet_key();
+        let s = self.sheets.as_mut().unwrap();
         let Ok(text) = sheets::read(&s.dir, file) else {
             self.set_status("That sheet is no longer in the folder");
             self.reload_list(cx);
             return;
         };
-        let _ = sheets::tidy(&s.dir, &s.current);
+        if !keep_name {
+            let _ = sheets::tidy(&s.dir, &s.current);
+        }
         s.current = file.to_string();
         s.seen_mtime = mtime(&s.dir.join(file));
         s.list = sheets::list(&s.dir);
-        crate::conf::set(&[("current_sheet", file.to_string())]);
+        crate::conf::set(&[(key, file.to_string())]);
         self.load_text(text, cx);
         window.focus(&self.focus);
+    }
+
+    /// Sends this window's text to the other window if it shows the same
+    /// sheet. Called after each edit, which is already saved.
+    pub(super) fn share_edit(&self, cx: &mut Context<Self>) {
+        let Some(s) = &self.sheets else {
+            return;
+        };
+        let peers = peers(cx.entity_id());
+        if peers.is_empty() {
+            return;
+        }
+        let (dir, file) = (s.dir.clone(), s.current.clone());
+        for p in peers {
+            p.update(cx, |p, cx| p.take_shared(&dir, &file, &self.text, cx));
+        }
+    }
+
+    /// Takes the text of the sheet `file` as the other window has just
+    /// written it. The cursor keeps its place in the text around the
+    /// change, and the change can be undone here too.
+    fn take_shared(&mut self, dir: &Path, file: &str, text: &str, cx: &mut Context<Self>) {
+        let same = self
+            .sheets
+            .as_ref()
+            .is_some_and(|s| s.dir == dir && s.current == file);
+        if !same || self.text == text {
+            return;
+        }
+        if !self.shared_run {
+            self.snapshot();
+            self.shared_run = true;
+        }
+        self.typing = false;
+        let old = std::mem::replace(&mut self.text, text.to_string());
+        self.sel = map_offset(&old, &self.text, self.sel.start)
+            ..map_offset(&old, &self.text, self.sel.end);
+        self.marked = None;
+        self.preferred_x = None;
+        if let Some(s) = self.sheets.as_mut() {
+            // Already written by the other window: not a change from
+            // another device.
+            s.seen_mtime = mtime(&s.dir.join(file));
+        }
+        self.note_title();
+        self.outputs = self.engine.evaluate(&self.text);
+        cx.notify();
     }
 
     /// Replaces the document without recording undo history (a different
@@ -174,8 +325,9 @@ impl Calc {
         };
         match sheets::create(&dir, "# Untitled\n") {
             Ok(file) => {
+                let float = self.float;
                 if let Some(s) = self.sheets.as_mut() {
-                    s.open = true;
+                    s.open |= !float;
                     s.list = sheets::list(&dir);
                 }
                 self.open_sheet(&file, window, cx);
@@ -198,6 +350,11 @@ impl Calc {
             .map(|x| x.title.clone())
             .unwrap_or_default();
         let was_current = s.current == file;
+        let key = if self.float {
+            "float_sheet"
+        } else {
+            "current_sheet"
+        };
         let path = match sheets::trash(&s.dir, file) {
             Ok(p) => p,
             Err(e) => {
@@ -217,7 +374,7 @@ impl Calc {
                     s.current = f.clone();
                     s.seen_mtime = mtime(&dir.join(&f));
                     let text = sheets::read(&dir, &f).unwrap_or_default();
-                    crate::conf::set(&[("current_sheet", f)]);
+                    crate::conf::set(&[(key, f)]);
                     self.load_text(text, cx);
                 }
                 None => {
@@ -248,6 +405,10 @@ impl Calc {
     }
 
     pub(super) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The folder belongs to the main window.
+        if self.float {
+            return;
+        }
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -420,6 +581,9 @@ impl Calc {
     }
 
     pub(super) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        if self.float {
+            return;
+        }
         if let Some(s) = self.sheets.as_mut() {
             s.open = !s.open;
             crate::conf::set(&[("sidebar", if s.open { "shown" } else { "hidden" }.into())]);
@@ -429,6 +593,9 @@ impl Calc {
     }
 
     pub(super) fn find_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.float {
+            return;
+        }
         if let Some(s) = self.sheets.as_mut() {
             s.open = true;
             let f = s.search.read(cx).focus_handle(cx);
@@ -462,6 +629,7 @@ impl Calc {
             let keyed = searching && i == s.selected;
             let file = sheet.file.clone();
             let file2 = sheet.file.clone();
+            let file3 = sheet.file.clone();
             let group: SharedString = format!("sheet-{i}").into();
             div()
                 .id(("sheet", i))
@@ -530,6 +698,15 @@ impl Calc {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.open_sheet(&file, window, cx)
                 }))
+                .when(crate::FLOAT_WINDOW, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            this.row_menu = Some((file3.clone(), ev.position));
+                            cx.notify();
+                        }),
+                    )
+                })
         });
         let empty = visible.is_empty();
         let count = s.list.len();

@@ -9,7 +9,15 @@ mod chartdraw;
 mod conf;
 mod hotkey;
 mod input;
+#[cfg(target_os = "macos")]
+mod login;
+#[cfg(target_os = "macos")]
+mod menubar;
 mod theme;
+
+/// Whether this platform has the floating sheet window and the menu bar
+/// icon (macOS only for now).
+pub const FLOAT_WINDOW: bool = cfg!(target_os = "macos");
 
 use std::cell::RefCell;
 use std::sync::mpsc::{channel, Receiver};
@@ -301,6 +309,7 @@ fn theme_items(choice: &theme::ThemeChoice) -> Vec<MenuItem> {
 thread_local! {
     static MAIN: RefCell<Option<WindowHandle<Calc>>> = const { RefCell::new(None) };
     static QUICK: RefCell<Option<WindowHandle<Calc>>> = const { RefCell::new(None) };
+    static FLOAT: RefCell<Option<WindowHandle<Calc>>> = const { RefCell::new(None) };
     static FONT: RefCell<SharedString> = RefCell::new(SharedString::default());
 }
 
@@ -343,7 +352,137 @@ fn fit_frame([x, y, w, h]: [f32; 4], [sx, sy, sw, sh]: [f32; 4]) -> [f32; 4] {
 /// Smallest useful window: room for the sidebar, a short line and results.
 const MIN_WINDOW: (f32, f32) = (520., 320.);
 
-fn open_main(cx: &mut App) {
+/// The floating window's first size: wide and short, one sheet.
+const FLOAT_SIZE: (f32, f32) = (960., 600.);
+/// Smallest floating window: a short line and its result.
+const FLOAT_MIN: (f32, f32) = (380., 220.);
+
+/// A window that is still open.
+fn alive(handle: Option<WindowHandle<Calc>>, cx: &mut App) -> Option<WindowHandle<Calc>> {
+    handle.filter(|h| h.update(cx, |_, _, _| ()).is_ok())
+}
+
+/// The floating window's frame: where it was last, or centred at its first
+/// size.
+fn float_bounds(cx: &App) -> Bounds<Pixels> {
+    let default = Bounds::centered(None, size(px(FLOAT_SIZE.0), px(FLOAT_SIZE.1)), cx);
+    let saved = conf::get("float_window").and_then(|v| parse_frame(&v));
+    let (Some(display), Some(saved)) = (cx.primary_display(), saved) else {
+        return default;
+    };
+    let s = display.bounds();
+    let screen = [s.origin.x, s.origin.y, s.size.width, s.size.height].map(f32::from);
+    let [x, y, w, h] = fit_frame(saved, screen);
+    Bounds::new(point(px(x), px(y)), size(px(w), px(h)))
+}
+
+/// Shows `file` (a sheet in the sheets folder) in the floating window,
+/// opening the window if it is closed. None: the sheet it showed last.
+pub fn open_float(file: Option<String>, cx: &mut App) {
+    if !FLOAT_WINDOW {
+        return;
+    }
+    if let Some(h) = alive(FLOAT.with(|f| *f.borrow()), cx) {
+        h.update(cx, |view, window, cx| {
+            if let Some(file) = &file {
+                view.open_sheet(file, window, cx);
+            }
+            window.focus(&view.focus_handle(cx));
+            window.activate_window();
+        })
+        .ok();
+        return;
+    }
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(float_bounds(cx))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Reckon".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(13.), px(12.))),
+        }),
+        // A pop-up is a panel on macOS: it floats, does not pull the rest
+        // of Reckon to the front, and tiling window managers leave it be.
+        kind: WindowKind::PopUp,
+        is_minimizable: false,
+        focus: true,
+        show: true,
+        window_min_size: Some(size(px(FLOAT_MIN.0), px(FLOAT_MIN.1))),
+        ..Default::default()
+    };
+    let font = FONT.with(|f| f.borrow().clone());
+    let Ok(window) = cx.open_window(options, |window, cx| {
+        cx.new(|cx| Calc::new(window, font, Kind::Float(file), cx))
+    }) else {
+        return;
+    };
+    window
+        .update(cx, |view, window, cx| {
+            #[cfg(target_os = "macos")]
+            menubar::keep_on_top(window);
+            window.focus(&view.focus_handle(cx));
+            window.activate_window();
+        })
+        .ok();
+    FLOAT.with(|f| *f.borrow_mut() = Some(window));
+}
+
+/// Brings the main window forward on `file` (if given), opening the window
+/// if it was closed.
+pub fn show_main(file: Option<String>, cx: &mut App) {
+    // The main window is not made key here, in the same turn: when this is
+    // called from the floating panel, the panel is still key, and making
+    // another window key then deadlocks GPUI (its macOS code resigns key
+    // status while holding the window's own lock). It is ordered front now
+    // and made key a moment later, once the panel has gone.
+    let handle = match alive(MAIN.with(|m| *m.borrow()), cx) {
+        Some(h) => h,
+        None => {
+            open_main(false, cx);
+            match MAIN.with(|m| *m.borrow()) {
+                Some(h) => h,
+                None => return,
+            }
+        }
+    };
+    handle
+        .update(cx, |view, window, cx| {
+            if let Some(file) = &file {
+                view.open_sheet(file, window, cx);
+            }
+            window.focus(&view.focus_handle(cx));
+        })
+        .ok();
+    let background = std::env::var_os("RECKON_BACKGROUND").is_some();
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(60))
+            .await;
+        cx.update(|cx| {
+            if !background {
+                cx.activate(true);
+            }
+            if app_is_active() {
+                handle
+                    .update(cx, |_, window, _| window.activate_window())
+                    .ok();
+            }
+        })
+        .ok();
+    })
+    .detach();
+}
+
+/// Whether Reckon is the active app.
+fn app_is_active() -> bool {
+    #[cfg(target_os = "macos")]
+    return menubar::app_is_active();
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// Opens the main window. `focus`: make it the key window at once (see
+/// `show_main` for when it must not).
+fn open_main(focus: bool, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds(cx))),
         // On macOS the toolbar is drawn in the title bar, next to the window
@@ -355,12 +494,13 @@ fn open_main(cx: &mut App) {
             traffic_light_position: Some(point(px(13.), px(12.))),
         }),
         window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
+        focus,
         ..Default::default()
     };
     let font = FONT.with(|f| f.borrow().clone());
     let window = cx
         .open_window(options, |window, cx| {
-            cx.new(|cx| Calc::new(window, font, false, cx))
+            cx.new(|cx| Calc::new(window, font, Kind::Main, cx))
         })
         .expect("open window");
     // RECKON_BACKGROUND opens the window without bringing Reckon to the
@@ -408,17 +548,20 @@ fn toggle_quick(cx: &mut App) {
         is_resizable: false,
         is_minimizable: false,
         focus: true,
-        show: true,
+        // Shown below, once it is set to show over a hidden Reckon.
+        show: !cfg!(target_os = "macos"),
         ..Default::default()
     };
     let font = FONT.with(|f| f.borrow().clone());
     let Ok(window) = cx.open_window(options, |window, cx| {
-        cx.new(|cx| Calc::new(window, font, true, cx))
+        cx.new(|cx| Calc::new(window, font, Kind::Quick, cx))
     }) else {
         return;
     };
     window
         .update(cx, |view, window, cx| {
+            #[cfg(target_os = "macos")]
+            menubar::show_while_hidden(window);
             window.focus(&view.focus_handle(cx));
             window.activate_window();
             // macOS shows the box as a non-activating panel, so Reckon's main
@@ -432,9 +575,9 @@ fn toggle_quick(cx: &mut App) {
     QUICK.with(|q| *q.borrow_mut() = Some(window));
 }
 
-/// Opens the quick box each time `rx` fires. The wait happens on a
+/// Calls `handle` with each message on `rx`. The wait happens on a
 /// background thread, so nothing polls.
-fn listen_quick(rx: Receiver<()>, cx: &mut App) {
+fn listen<T: Send + 'static>(rx: Receiver<T>, handle: fn(T, &mut App), cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut rx = rx;
         loop {
@@ -443,12 +586,34 @@ fn listen_quick(rx: Receiver<()>, cx: &mut App) {
                 .spawn(async move { (rx.recv(), rx) })
                 .await;
             rx = back;
-            if got.is_err() || cx.update(toggle_quick).is_err() {
+            let Ok(msg) = got else {
+                break;
+            };
+            if cx.update(|cx| handle(msg, cx)).is_err() {
                 break;
             }
         }
     })
     .detach();
+}
+
+/// A click in the menu bar icon's menu.
+#[cfg(target_os = "macos")]
+fn menu_command(c: menubar::Command, cx: &mut App) {
+    use menubar::Command;
+    match c {
+        Command::OpenSheet(file) => open_float(Some(file), cx),
+        Command::NewSheet => {
+            let made = calc::sheets_dir()
+                .and_then(|d| reckon_core::sheets::create(&d, "# Untitled\n").ok());
+            if let Some(file) = made {
+                open_float(Some(file), cx);
+            }
+        }
+        Command::OpenMain => show_main(None, cx),
+        Command::QuickCalc => toggle_quick(cx),
+        Command::Quit => cx.quit(),
+    }
 }
 
 fn set_initial_menus(cx: &mut App) {
@@ -483,6 +648,13 @@ fn main() {
     }
     let app = Application::new().with_assets(assets::Assets);
     trace("platform ready");
+    // Clicking the Dock icon with no window open brings the main window
+    // back (on macOS closing it leaves Reckon running in the menu bar).
+    app.on_reopen(|cx| {
+        if alive(MAIN.with(|m| *m.borrow()), cx).is_none() {
+            show_main(None, cx);
+        }
+    });
     app.run(move |cx: &mut App| {
         trace("app running");
         bind_keys(cx);
@@ -506,10 +678,18 @@ fn main() {
             return;
         }
 
+        // Started at login (macOS): no window, just the menu bar icon and
+        // the quick calc shortcut.
+        #[cfg(target_os = "macos")]
+        let background = std::env::args().any(|a| a == login::BACKGROUND_FLAG);
+        #[cfg(not(target_os = "macos"))]
+        let background = false;
         // The window first: building the menu bar takes about 17 ms,
         // which is better spent after the first frame is drawn.
-        open_main(cx);
-        trace("main window opened");
+        if !background {
+            open_main(true, cx);
+            trace("main window opened");
+        }
         set_initial_menus(cx);
         trace("menus set");
         let (tx, rx) = channel();
@@ -528,16 +708,43 @@ fn main() {
                 eprintln!("reckon-app: quick_shortcut \"{shortcut}\" is not a valid shortcut")
             }
         }
-        listen_quick(rx, cx);
+        listen(rx, |(), cx| toggle_quick(cx), cx);
         trace("shortcut registered");
         if std::env::var_os("RECKON_QUICK_ON_START").is_some() {
             toggle_quick(cx);
         }
+        if std::env::var_os("RECKON_FLOAT_ON_START").is_some() {
+            let file = alive(MAIN.with(|m| *m.borrow()), cx)
+                .and_then(|h| h.read_with(cx, |view, _| view.current_sheet()).ok())
+                .flatten();
+            open_float(file, cx);
+        }
 
-        // Closing the main window quits; closing the quick box does not.
+        #[cfg(target_os = "macos")]
+        {
+            let (tx, rx) = channel();
+            menubar::install(tx);
+            listen(rx, menu_command, cx);
+            trace("menu bar icon added");
+            login::refresh();
+            if std::env::var_os("RECKON_DEBUG").is_some() {
+                cx.spawn(async |cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(2))
+                        .await;
+                    cx.update(|_| menubar::report()).ok();
+                })
+                .detach();
+            }
+        }
+
+        // Elsewhere closing the main window quits; on macOS Reckon stays in
+        // the menu bar until Quit. Closing the quick box never quits.
         cx.on_window_closed(|cx| {
-            let main_open = MAIN.with(|m| m.borrow().map(|h| h.update(cx, |_, _, _| ()).is_ok()));
-            if main_open != Some(true) {
+            if FLOAT_WINDOW {
+                return;
+            }
+            if alive(MAIN.with(|m| *m.borrow()), cx).is_none() {
                 cx.quit();
             }
         })

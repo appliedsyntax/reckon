@@ -4255,6 +4255,8 @@ name = "reckon-app"
 version = "0.5.0"
 dependencies = [
  "gpui",
+ "objc",
+ "raw-window-handle",
  "reckon-core",
 ]
 

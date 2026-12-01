@@ -3,7 +3,7 @@
 
 use gpui::{
     div, prelude::*, px, svg, App, ClickEvent, Context, FontWeight, Keystroke, MouseButton,
-    MouseDownEvent, ScrollHandle, SharedString, Subscription, Window, WindowBounds,
+    MouseDownEvent, Pixels, Point, ScrollHandle, SharedString, Subscription, Window, WindowBounds,
 };
 use reckon_core::sheets;
 
@@ -30,7 +30,16 @@ pub(super) struct SettingsPanel {
     recorder: Option<Subscription>,
     /// Outcome of the last shortcut change.
     note: Option<SharedString>,
+    /// Whether Reckon starts at login (macOS), read when the panel opens.
+    login: bool,
     scroll: ScrollHandle,
+}
+
+fn login_enabled() -> bool {
+    #[cfg(target_os = "macos")]
+    return crate::login::enabled();
+    #[cfg(not(target_os = "macos"))]
+    return false;
 }
 
 /// A small icon button for the toolbar and panels.
@@ -100,7 +109,10 @@ impl Calc {
         window: &mut Window,
         _: &mut Context<Self>,
     ) {
-        window.toggle_fullscreen();
+        // The floating window stays a small window over other apps.
+        if !self.float {
+            window.toggle_fullscreen();
+        }
     }
     pub(super) fn close_window(
         &mut self,
@@ -154,6 +166,7 @@ impl Calc {
         self.settings = Some(SettingsPanel {
             recorder: None,
             note: None,
+            login: login_enabled(),
             scroll,
         });
         cx.notify();
@@ -189,7 +202,7 @@ impl Calc {
         if let Some(b) = self.pending_bounds.take() {
             let v = |p: gpui::Pixels| f32::from(p).round();
             crate::conf::set(&[(
-                "window",
+                if self.float { "float_window" } else { "window" },
                 format!(
                     "{},{},{},{}",
                     v(b.origin.x),
@@ -296,7 +309,7 @@ impl Calc {
             8.
         };
         let this = cx.weak_entity();
-        let toggle = {
+        let toggle = (!self.float).then(|| {
             let this = this.clone();
             icon_button(
                 "toggle-sidebar",
@@ -306,7 +319,36 @@ impl Calc {
                     this.update(cx, |this, cx| this.toggle_sidebar(cx)).ok();
                 },
             )
-        };
+        });
+        // Main window: show this sheet in the floating window. Floating
+        // window: back to the main window, on the same sheet.
+        let swap = crate::FLOAT_WINDOW.then(|| {
+            let this = this.clone();
+            if self.float {
+                icon_button(
+                    "toolbar-pop-in",
+                    "icons/pop-in.svg",
+                    theme,
+                    move |_, window, cx| {
+                        let file = this.read_with(cx, |this, _| this.current_sheet()).ok();
+                        window.remove_window();
+                        crate::show_main(file.flatten(), cx);
+                    },
+                )
+                .into_any_element()
+            } else {
+                icon_button(
+                    "toolbar-pop-out",
+                    "icons/pop-out.svg",
+                    theme,
+                    move |_, _, cx| {
+                        let file = this.read_with(cx, |this, _| this.current_sheet()).ok();
+                        crate::open_float(file.flatten(), cx);
+                    },
+                )
+                .into_any_element()
+            }
+        });
         let new_sheet = {
             let this = this.clone();
             icon_button(
@@ -348,7 +390,7 @@ impl Calc {
                     window.titlebar_double_click();
                 }
             })
-            .child(div().flex_1().flex().items_center().child(toggle))
+            .child(div().flex_1().flex().items_center().children(toggle))
             .child(
                 div()
                     .flex_none()
@@ -367,12 +409,88 @@ impl Calc {
                     .items_center()
                     .justify_end()
                     .gap(px(2.))
+                    .children(swap)
                     .child(new_sheet)
                     .child(settings),
             )
     }
 
+    // ------------------------------------------------------------ row menu
+
+    /// The sidebar's right-click menu for one sheet, at `pos` in the
+    /// window. A click anywhere else closes it.
+    pub(super) fn render_row_menu(
+        &self,
+        file: String,
+        pos: Point<Pixels>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let close =
+            |this: &mut Calc, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Calc>| {
+                this.row_menu = None;
+                cx.notify();
+            };
+        div()
+            .id("row-menu-backdrop")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .on_mouse_down(MouseButton::Left, cx.listener(close))
+            .on_mouse_down(MouseButton::Right, cx.listener(close))
+            .child(
+                div()
+                    .id("row-menu")
+                    .absolute()
+                    .left(pos.x)
+                    .top(pos.y)
+                    .py(px(4.))
+                    .rounded(px(6.))
+                    .bg(theme.surface)
+                    .border_1()
+                    .border_color(theme.border)
+                    .shadow_lg()
+                    .font_family(".SystemUIFont")
+                    .text_size(px(13.))
+                    .line_height(px(22.))
+                    .text_color(theme.text)
+                    .child(
+                        div()
+                            .id("row-menu-float")
+                            .mx(px(4.))
+                            .px(px(10.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.highlight))
+                            .child("Open in Floating Window")
+                            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation()
+                            })
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.row_menu = None;
+                                crate::open_float(Some(file.clone()), cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
+    }
+
     // ------------------------------------------------------------ settings
+
+    fn toggle_login(&mut self, cx: &mut Context<Self>) {
+        let Some(panel) = self.settings.as_mut() else {
+            return;
+        };
+        #[cfg(target_os = "macos")]
+        match crate::login::set(!panel.login) {
+            Ok(()) => panel.login = !panel.login,
+            Err(e) => panel.note = Some(format!("Could not change Start at login: {e}").into()),
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = panel;
+        cx.notify();
+    }
 
     pub(super) fn render_settings(
         &self,
@@ -416,6 +534,20 @@ impl Calc {
                 .cursor_pointer()
                 .hover(move |s| s.bg(t.highlight))
                 .child(label)
+        };
+        let switch = |on: bool| {
+            div()
+                .id("login-switch")
+                .flex_none()
+                .w(px(32.))
+                .h(px(18.))
+                .p(px(2.))
+                .rounded(px(9.))
+                .flex()
+                .when(on, |d| d.justify_end())
+                .bg(if on { t.result } else { t.border })
+                .cursor_pointer()
+                .child(div().size(px(14.)).rounded(px(7.)).bg(t.bg))
         };
         let link = |id: &'static str, label: &'static str, url: &'static str| {
             div()
@@ -623,6 +755,17 @@ impl Calc {
             )
             .child(heading("QUICK CALC"))
             .child(row("Shortcut from any app").child(shortcut_control))
+            .when(cfg!(target_os = "macos"), |d| {
+                d.child(row("Start Reckon at login").child(switch(panel.login).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_login(cx)),
+                )))
+                .child(
+                    div()
+                        .text_color(t.muted)
+                        .text_size(px(11.))
+                        .child("Reckon waits in the menu bar, without a window, so the shortcut works as soon as you log in."),
+                )
+            })
             .when_some(panel.note.clone(), |d, note| {
                 d.child(div().text_color(t.muted).text_size(px(11.)).child(note))
             })

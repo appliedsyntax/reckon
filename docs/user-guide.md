@@ -540,6 +540,8 @@ it. Changes apply at once and are saved.
   (for example into iCloud Drive to sync) and a button to open the folder.
 - **Quick calc shortcut:** click Change…, then press the new shortcut. On
   macOS it works straight away; on Windows it applies after a restart.
+- **Start Reckon at login (macOS):** Reckon starts in the menu bar when you
+  log in, without opening a window, so the quick calc shortcut always works.
 - **About:** the version, the license and links to the guide and the
   third-party notices. Reckon › About Reckon opens Settings here.
 
@@ -604,6 +606,14 @@ box over whatever you are doing. Type a calculation, e.g.
 answer and closes the box, **Esc** closes it, and clicking elsewhere closes
 it too. Nothing is saved to your sheets.
 
+The shortcut works while Reckon is running: hidden (⌘H), with every window
+closed (on macOS it stays in the menu bar), or in the background. Only the
+box shows; Reckon's other windows stay where they were. When Reckon is not
+running, the shortcut does nothing. On macOS, turn on Settings › Start
+Reckon at login so it is always running: it waits in the menu bar with no
+window open. macOS lists it under System Settings › General › Login Items ›
+Allow in the Background.
+
 - Change the shortcut in Settings (⌘,) › Quick calc: click Change… and
   press the new one. It is stored as `quick_shortcut` in `app.conf`, e.g.
   `quick_shortcut = cmd-shift-space` (modifiers: ctrl, alt/option, shift,
@@ -615,6 +625,33 @@ it too. Nothing is saved to your sheets.
   keyboard settings (GNOME: Settings › Keyboard › Custom Shortcuts; KDE:
   System Settings › Shortcuts). It opens the box in the running app, or on
   its own if Reckon is not running. The same command works on macOS.
+
+## Menu bar and floating window (macOS)
+
+Reckon puts an icon (±) in the menu bar. Click it to see your sheets, most
+recently edited first:
+
+- **A sheet** opens in the floating window.
+- **New Sheet** starts a sheet in the floating window.
+- **Open Reckon Window** brings back the main window, **Quick Calc** opens
+  the quick box, and **Quit Reckon** quits.
+
+The floating window shows one sheet, without the sidebar, and stays above
+other apps' windows. It opens at 960 × 600 and then remembers its size and
+place. Tiling window managers such as yabai leave it alone. Everything
+works as in the main window: results, charts, saving.
+
+- **From the main window to the floating one:** click the pop-out icon at
+  the top right, or right-click a sheet in the sidebar and choose Open in
+  Floating Window.
+- **Back:** click the icon at the top right of the floating window. It
+  closes, and the main window comes forward on the same sheet.
+- **The same sheet in both windows** stays in step: what you type in one
+  shows in the other as you type, and each keeps its own cursor.
+
+Closing the main window leaves Reckon running in the menu bar; click the
+Dock icon or Open Reckon Window to bring it back. If your menu bar is full
+or you use a menu bar manager, the icon may be hidden: ⌘-drag it into view.
 
 ## Themes
 

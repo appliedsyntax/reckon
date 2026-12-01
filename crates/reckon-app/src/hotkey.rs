@@ -435,6 +435,11 @@ pub mod socket {
     }
 
     pub fn listen(tx: Sender<()>) {
+        // Started at login before anything was saved, the data folder may
+        // not exist yet, and `path` can need it.
+        if let Some(data) = reckon_core::paths::data_dir() {
+            let _ = std::fs::create_dir_all(data);
+        }
         let Some(p) = path() else { return };
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);

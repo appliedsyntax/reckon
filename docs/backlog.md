@@ -61,6 +61,16 @@ Next for charts:
 - [ ] **SVG output on the command line**, from the same chart data (the parked "Chart output" item). (S)
 - [ ] **Charts drawn on the phones.** (M each)
 
+## Done in 0.6.0: menu bar and floating window (macOS)
+
+- [x] **Menu bar icon.** Lists the sheets, most recently edited first; a click opens one in the floating window. Also New Sheet, Open Reckon Window, Quick Calc and Quit.
+- [x] **Floating window.** One sheet, no sidebar, above other apps' windows, left alone by tiling window managers. Opens at 960 × 600, then remembers its size and place.
+- [x] **Live sync.** The same sheet open in both windows updates in both as you type; each cursor stays in place.
+- [x] **Pop out and pop in.** An icon at the top right of each window, or right-click a sheet in the sidebar.
+- [x] **Reckon keeps running** in the menu bar when its windows are closed.
+- [x] **Start Reckon at login**, in the background, so the quick calc shortcut always works.
+- [x] **Quick calc over a hidden Reckon** (⌘H) shows only the box, not the main window.
+
 ## Next, if wanted
 
 - [ ] **Check against mcr.** Compare Passing-Bablok and Deming with the R package mcr, the usual reference in clinical chemistry, on its example data. (S)
