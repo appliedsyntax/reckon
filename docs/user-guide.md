@@ -542,8 +542,29 @@ it. Changes apply at once and are saved.
   macOS it works straight away; on Windows it applies after a restart.
 - **Start Reckon at login (macOS):** Reckon starts in the menu bar when you
   log in, without opening a window, so the quick calc shortcut always works.
+- **Updates:** see Updates below.
 - **About:** the version, the license and links to the guide and the
   third-party notices. Reckon › About Reckon opens Settings here.
+
+## Updates
+
+Once a day Reckon asks GitHub whether a new version is out. Only that
+request is made: nothing about you or your sheets is sent. When there is
+one, an **Update to …** button appears in the toolbar. It opens Settings ›
+Updates, which has the release notes (What's new) and:
+
+- **macOS and Windows: Install and Restart.** Reckon downloads the new
+  version, closes, and opens again updated. Your sheets and settings stay.
+  On Windows, Windows asks for permission first when Reckon was installed
+  for all users.
+- **Linux, and copies that cannot update themselves: Download.** This opens
+  the release page. That is the case for the Windows zip, and for a Mac app
+  run from somewhere macOS keeps read-only (move it to Applications).
+
+Check Now looks straight away; Reckon › Check for Updates… on macOS does the
+same. Turn off **Check for updates automatically** to stop the daily check.
+
+With Homebrew, `brew upgrade --cask appliedsyntax/tap/reckon` also works.
 
 ## Sheets
 

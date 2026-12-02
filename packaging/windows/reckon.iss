@@ -37,3 +37,12 @@ Name: "{autodesktop}\Reckon"; Filename: "{app}\Reckon.exe"; IconFilename: "{app}
 
 [Run]
 Filename: "{app}\Reckon.exe"; Description: "{cm:LaunchProgram,Reckon}"; Flags: nowait postinstall skipifsilent
+; Reckon's own updater runs this installer with /SILENT /RELAUNCH=1, and
+; Reckon starts again when the update is done (as the user, not as admin).
+Filename: "{app}\Reckon.exe"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
+
+[Code]
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;

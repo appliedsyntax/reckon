@@ -8,10 +8,11 @@ use gpui::{
 use reckon_core::sheets;
 
 use super::{
-    swatch_el, Calc, CloseSettings, CloseWindow, Minimize, OpenAbout, OpenHelp, OpenSettings,
-    ReportIssue, ToggleFullScreen, ZoomIn, ZoomOut, ZoomReset, ZoomWindow, DEFAULT_FONT_SIZE,
+    swatch_el, Calc, CheckForUpdates, CloseSettings, CloseWindow, Minimize, OpenAbout, OpenHelp,
+    OpenSettings, ReportIssue, ToggleFullScreen, ZoomIn, ZoomOut, ZoomReset, ZoomWindow, DEFAULT_FONT_SIZE,
 };
 use crate::hotkey;
+use crate::update::{self, State as UpdateState};
 use crate::theme::{Theme, THEMES};
 
 pub(super) const TOOLBAR_H: f32 = 38.;
@@ -134,6 +135,15 @@ impl Calc {
         self.show_settings(false, cx);
     }
     pub(super) fn open_about(&mut self, _: &OpenAbout, _: &mut Window, cx: &mut Context<Self>) {
+        self.show_settings(true, cx);
+    }
+    pub(super) fn check_for_updates(
+        &mut self,
+        _: &CheckForUpdates,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        update::check(false, cx);
         self.show_settings(true, cx);
     }
     pub(super) fn close_settings(
@@ -360,6 +370,35 @@ impl Calc {
                 },
             )
         };
+        // A new version: a small button that opens Settings at Updates.
+        let update_pill = match update::state(cx) {
+            UpdateState::Available(r) => Some(format!("Update to {}", r.version)),
+            UpdateState::Installing(_) => Some("Updating…".to_string()),
+            _ => None,
+        }
+        .map(|label| {
+            let this = this.clone();
+            let t = *theme;
+            div()
+                .id("toolbar-update")
+                .flex_none()
+                .mr(px(6.))
+                .px(px(8.))
+                .h(px(22.))
+                .flex()
+                .items_center()
+                .rounded(px(11.))
+                .bg(t.result.opacity(0.15))
+                .text_color(t.result)
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(move |s| s.bg(t.result.opacity(0.25)))
+                .child(label)
+                .on_click(move |_, _, cx| {
+                    this.update(cx, |this, cx| this.show_settings(true, cx)).ok();
+                })
+        });
         let settings = icon_button(
             "toolbar-settings",
             "icons/gear.svg",
@@ -409,6 +448,7 @@ impl Calc {
                     .items_center()
                     .justify_end()
                     .gap(px(2.))
+                    .children(update_pill)
                     .children(swap)
                     .child(new_sheet)
                     .child(settings),
@@ -535,9 +575,9 @@ impl Calc {
                 .hover(move |s| s.bg(t.highlight))
                 .child(label)
         };
-        let switch = |on: bool| {
+        let switch = |id: &'static str, on: bool| {
             div()
-                .id("login-switch")
+                .id(id)
                 .flex_none()
                 .w(px(32.))
                 .h(px(18.))
@@ -670,6 +710,55 @@ impl Calc {
                 .child("Bind `reckon-app --quick` in your desktop's keyboard settings")
         };
 
+        // Updates.
+        let current = update::current();
+        let state = update::state(cx);
+        let status: SharedString = match &state {
+            UpdateState::Idle => format!("Reckon {current}"),
+            UpdateState::Checking => "Checking for updates…".to_string(),
+            UpdateState::Latest => format!("Reckon {current} is the latest version"),
+            UpdateState::Available(r) => {
+                format!("Reckon {} is out (you have {current})", r.version)
+            }
+            UpdateState::Installing(r) => format!("Downloading Reckon {}…", r.version),
+            UpdateState::Failed(e) => e.clone(),
+        }
+        .into();
+        let update_action = match &state {
+            UpdateState::Available(r) => {
+                let label = if r.download.is_some() && update::can_install() {
+                    "Install and Restart"
+                } else {
+                    "Download"
+                };
+                Some(
+                    button("update-install", label.into())
+                        .on_click(|_: &ClickEvent, _, cx: &mut App| update::install(cx)),
+                )
+            }
+            UpdateState::Checking | UpdateState::Installing(_) => None,
+            _ => Some(
+                button("update-check", "Check Now".into())
+                    .on_click(|_: &ClickEvent, _, cx: &mut App| update::check(false, cx)),
+            ),
+        };
+        let release_notes = match &state {
+            UpdateState::Available(r) | UpdateState::Installing(r) => Some(r.page.clone()),
+            _ => None,
+        }
+        .map(|page| {
+            div()
+                .id("update-notes")
+                .flex_none()
+                .text_color(t.result)
+                .text_size(px(12.))
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .child("What's new")
+                .on_click(move |_: &ClickEvent, _, cx: &mut App| cx.open_url(&page))
+        });
+        let auto_update = update::automatic();
+
         let mods = if cfg!(target_os = "macos") {
             "⌘"
         } else {
@@ -756,7 +845,7 @@ impl Calc {
             .child(heading("QUICK CALC"))
             .child(row("Shortcut from any app").child(shortcut_control))
             .when(cfg!(target_os = "macos"), |d| {
-                d.child(row("Start Reckon at login").child(switch(panel.login).on_click(
+                d.child(row("Start Reckon at login").child(switch("login-switch", panel.login).on_click(
                     cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_login(cx)),
                 )))
                 .child(
@@ -769,6 +858,41 @@ impl Calc {
             .when_some(panel.note.clone(), |d, note| {
                 d.child(div().text_color(t.muted).text_size(px(11.)).child(note))
             })
+            .child(heading("UPDATES"))
+            .child(
+                div()
+                    .min_h(px(34.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(div().min_w_0().text_color(t.text).child(status))
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .children(release_notes)
+                            .children(update_action),
+                    ),
+            )
+            .child(
+                row("Check for updates automatically").child(
+                    switch("update-switch", auto_update).on_click(cx.listener(
+                        move |_, _: &ClickEvent, _, cx| {
+                            update::set_automatic(!auto_update, cx);
+                            cx.notify();
+                        },
+                    )),
+                ),
+            )
+            .child(
+                div()
+                    .text_color(t.muted)
+                    .text_size(px(11.))
+                    .child("Once a day Reckon asks GitHub whether a new version is out. Nothing about you or your sheets is sent."),
+            )
             .child(heading("ABOUT"))
             .child(
                 div()

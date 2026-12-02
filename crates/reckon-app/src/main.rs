@@ -16,6 +16,7 @@ mod menubar;
 mod theme;
 #[cfg(windows)]
 mod touchkb;
+mod update;
 
 /// Whether this platform has the floating sheet window and the menu bar
 /// icon (macOS only for now).
@@ -180,6 +181,7 @@ pub fn app_menus(choice: &theme::ThemeChoice, sidebar_open: bool, fullscreen: bo
             name: "Reckon".into(),
             items: vec![
                 MenuItem::action("About Reckon", OpenAbout),
+                MenuItem::action("Check for Updates…", CheckForUpdates),
                 MenuItem::separator(),
                 MenuItem::action("Settings…", OpenSettings),
                 MenuItem::separator(),
@@ -694,6 +696,7 @@ fn main() {
         }
         set_initial_menus(cx);
         trace("menus set");
+        update::start(cx);
         let (tx, rx) = channel();
         #[cfg(unix)]
         hotkey::socket::listen(tx.clone());

@@ -82,6 +82,7 @@ actions!(
         ZoomReset,
         OpenSettings,
         OpenAbout,
+        CheckForUpdates,
         CloseSettings,
         Minimize,
         ZoomWindow,
@@ -524,6 +525,8 @@ impl Calc {
             _subs: subs,
         };
         if !quick {
+            // The toolbar and Settings show when a new version is out.
+            let update_sub = cx.observe_global::<crate::update::Updates>(|_, cx| cx.notify());
             let bounds_sub = cx.observe_window_bounds(window, |this: &mut Calc, window, cx| {
                 this.note_window_bounds(window, cx)
             });
@@ -531,7 +534,7 @@ impl Calc {
                 this.save_window_bounds();
                 async {}
             });
-            calc._subs.extend([bounds_sub, quit_sub]);
+            calc._subs.extend([update_sub, bounds_sub, quit_sub]);
             sheets_ui::register(cx);
             let start = match kind {
                 Kind::Float(file) => file,
@@ -2793,6 +2796,7 @@ impl Render for Calc {
             .on_action(cx.listener(Self::zoom_reset))
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::open_about))
+            .on_action(cx.listener(Self::check_for_updates))
             .on_action(cx.listener(Self::close_settings))
             .on_action(cx.listener(Self::minimize))
             .on_action(cx.listener(Self::zoom_window))

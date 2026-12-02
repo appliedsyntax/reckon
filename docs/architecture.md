@@ -249,6 +249,36 @@ spawned task calls `InputPane::TryShow` through `IInputPaneInterop`
 the touch keyboard's own `ITipInvocation::Toggle`, starting `TabTip.exe`
 if it is not running.
 
+### Updates
+
+`update.rs` asks GitHub's "latest release" API once a day (the time is kept
+as `update_checked` in app.conf; `check_updates = off` stops it) and keeps
+the result in a GPUI global, `Updates`, that the toolbar and Settings
+observe. It fetches with `curl`, as the rates do: HTTPS only, and the
+download must come from `https://github.com/`. Versions compare as numbers.
+
+Installing:
+
+- **macOS:** the disk image is downloaded, mounted read-only and its
+  Reckon.app copied with `ditto` next to the running app, as
+  `.Reckon-update.app`, so the swap is a rename on one disk.
+  `codesign --verify --strict` must pass, or the copy is deleted. A `sh`
+  script then waits for Reckon's process to exit, renames the old app
+  aside, moves the new one in (putting the old back if that fails) and
+  `open`s it. Reckon quits. A download made by `curl` carries no
+  quarantine flag, so Gatekeeper does not stop the new app. Not offered for
+  a bare binary, a translocated app or a read-only folder.
+- **Windows:** only where the installer put Reckon (`unins000.exe` next to
+  it). The new installer is started through `ShellExecuteW`, which shows
+  the permission prompt for an all-users install, with `/SILENT
+  /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH=1` and
+  `/CURRENTUSER` or `/ALLUSERS` to match the install. `reckon.iss` starts
+  Reckon again, as the original user, when `/RELAUNCH=1` is given in silent
+  mode. Reckon quits as the installer starts.
+- **Linux:** the release page opens.
+
+For testing, `RECKON_UPDATE_AS=0.5.0` makes the app check as that version.
+
 ## Sheets
 
 `reckon_core::sheets` stores sheets as a folder of plain `.reckon` files,
@@ -429,7 +459,7 @@ The engine and CLI use only `std`. The app adds GPUI and, on macOS, the
 `objc` and `raw-window-handle` crates that GPUI already builds on, for the
 menu bar icon and the floating window. On Windows it adds the `windows`
 crate (the version GPUI uses) and `raw-window-handle`, for the touch
-keyboard.
+keyboard and for starting the installer when updating.
 Things that would normally pull in a crate are implemented in-tree instead:
 JSON reading, TZif parsing, calendar math, HTTP (through `curl`) and
 Windows time-zone lookup (one FFI call).

@@ -71,6 +71,11 @@ Next for charts:
 - [x] **Start Reckon at login**, in the background, so the quick calc shortcut always works.
 - [x] **Quick calc over a hidden Reckon** (⌘H) shows only the box, not the main window.
 
+## Done in 0.6.1: updates and the Windows touch keyboard
+
+- [x] **Update check.** Once a day against GitHub releases, with a toolbar button and a Settings › Updates section. Install and Restart on macOS and Windows; the release page on Linux.
+- [x] **Windows touch keyboard.** A finger or pen tap on the sheet opens it.
+
 ## Next, if wanted
 
 - [ ] **Check against mcr.** Compare Passing-Bablok and Deming with the R package mcr, the usual reference in clinical chemistry, on its example data. (S)
