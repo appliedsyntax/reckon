@@ -236,6 +236,19 @@ The window chrome is in `calc/chrome.rs`.
 - **Icons.** Four SVGs drawn for Reckon, embedded with `include_str!` and
   served through GPUI's `AssetSource` (`assets.rs`).
 
+### Touch keyboard (Windows)
+
+Windows opens its touch keyboard by itself only for text fields that UI
+Automation reports, and GPUI reports none. So a finger or pen tap on the
+sheet or the sidebar search opens it (`touchkb.rs`). The mouse-down handler
+asks Windows whether the message came from touch or pen
+(`GetCurrentInputMessageSource`, or the touch signature in
+`GetMessageExtraInfo`); mouse clicks are left alone. After the event, a
+spawned task calls `InputPane::TryShow` through `IInputPaneInterop`
+(Windows 11 and late Windows 10). Where that is missing it falls back to
+the touch keyboard's own `ITipInvocation::Toggle`, starting `TabTip.exe`
+if it is not running.
+
 ## Sheets
 
 `reckon_core::sheets` stores sheets as a folder of plain `.reckon` files,
@@ -414,7 +427,9 @@ untrusted.
 
 The engine and CLI use only `std`. The app adds GPUI and, on macOS, the
 `objc` and `raw-window-handle` crates that GPUI already builds on, for the
-menu bar icon and the floating window.
+menu bar icon and the floating window. On Windows it adds the `windows`
+crate (the version GPUI uses) and `raw-window-handle`, for the touch
+keyboard.
 Things that would normally pull in a crate are implemented in-tree instead:
 JSON reading, TZif parsing, calendar math, HTTP (through `curl`) and
 Windows time-zone lookup (one FFI call).

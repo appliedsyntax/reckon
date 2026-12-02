@@ -1881,6 +1881,8 @@ impl Calc {
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus);
+        #[cfg(windows)]
+        crate::touchkb::show_after_touch(window, cx);
         // A click on a chart shows it large.
         let chart = self.chart_hits.iter().find(|h| h.0.contains(&ev.position));
         if let Some(row) = chart.map(|h| h.1) {

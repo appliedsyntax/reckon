@@ -14,6 +14,8 @@ mod login;
 #[cfg(target_os = "macos")]
 mod menubar;
 mod theme;
+#[cfg(windows)]
+mod touchkb;
 
 /// Whether this platform has the floating sheet window and the menu bar
 /// icon (macOS only for now).

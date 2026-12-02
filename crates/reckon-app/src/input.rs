@@ -358,6 +358,8 @@ impl Render for TextInput {
                 gpui::MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
                     window.focus(&this.focus);
+                    #[cfg(windows)]
+                    crate::touchkb::show_after_touch(window, cx);
                     if let (Some(l), Some(b)) = (&this.layout, this.bounds) {
                         let o = l.closest_index_for_x(ev.position.x - b.left());
                         this.move_to(o, cx);
