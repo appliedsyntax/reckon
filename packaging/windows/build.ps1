@@ -3,6 +3,15 @@
 #   dist\Reckon-<v>-windows-x64-setup.exe   installer (when Inno Setup's iscc is available)
 #
 #   pwsh packaging/windows/build.ps1
+#
+# The release workflow runs it in two steps, so the programs can be signed
+# before they are packed: `-Step build` compiles and stages them in
+# target\package-windows\Reckon, and `-Step package` makes the zip and
+# installer from what is staged there.
+param(
+    [ValidateSet("all", "build", "package")]
+    [string]$Step = "all"
+)
 $ErrorActionPreference = "Stop"
 
 $Root = Resolve-Path "$PSScriptRoot\..\.."
@@ -12,19 +21,24 @@ $Out = Join-Path $Root "dist"
 $Work = Join-Path $Root "target\package-windows"
 $Stage = Join-Path $Work "Reckon"
 
-cargo build --release --locked -p reckon-app -p reckon-cli
-if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+if ($Step -ne "package") {
+    cargo build --release --locked -p reckon-app -p reckon-cli
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 
-Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path $Stage, (Join-Path $Stage "bin"), $Out | Out-Null
-# Windows file names are case-insensitive: "Reckon.exe" (app) and
-# "reckon.exe" (CLI) cannot share a folder, so the CLI goes in bin\.
-Copy-Item target\release\reckon-app.exe (Join-Path $Stage "Reckon.exe")
-Copy-Item target\release\reckon.exe (Join-Path $Stage "bin\reckon.exe")
-Copy-Item LICENSE (Join-Path $Stage "LICENSE.txt")
-Copy-Item THIRD_PARTY_LICENSES.txt $Stage
-Copy-Item README.md $Stage
-Copy-Item packaging\windows\reckon.ico $Stage
+    Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $Stage, (Join-Path $Stage "bin") | Out-Null
+    # Windows file names are case-insensitive: "Reckon.exe" (app) and
+    # "reckon.exe" (CLI) cannot share a folder, so the CLI goes in bin\.
+    Copy-Item target\release\reckon-app.exe (Join-Path $Stage "Reckon.exe")
+    Copy-Item target\release\reckon.exe (Join-Path $Stage "bin\reckon.exe")
+    Copy-Item LICENSE (Join-Path $Stage "LICENSE.txt")
+    Copy-Item THIRD_PARTY_LICENSES.txt $Stage
+    Copy-Item README.md $Stage
+    Copy-Item packaging\windows\reckon.ico $Stage
+    if ($Step -eq "build") { return }
+}
+if (-not (Test-Path (Join-Path $Stage "Reckon.exe"))) { throw "nothing staged: run with -Step build first" }
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
 
 $Zip = Join-Path $Out "Reckon-$Version-windows-x64.zip"
 Remove-Item $Zip -ErrorAction SilentlyContinue

@@ -103,6 +103,12 @@ actions!(
     ]
 );
 
+/// Whether exchange rates are fetched online (unless turned off in
+/// Settings). Off, the saved or built-in rates are used.
+pub(crate) fn online_rates() -> bool {
+    crate::conf::get("online_rates").as_deref() != Some("off")
+}
+
 /// Switches to the theme at `index` in [`THEMES`] (used by the menu).
 #[derive(Clone, PartialEq, Debug, gpui::Action)]
 #[action(namespace = reckon, no_json)]
@@ -550,7 +556,7 @@ impl Calc {
                 let msg = format!("Plugin error: {}", calc.engine.plugin_errors[0]);
                 calc.set_status(msg);
             }
-            if calc.engine.rates_stale() {
+            if online_rates() && calc.engine.rates_stale() {
                 calc.refresh_rates(false, cx);
             }
         }
@@ -1022,9 +1028,19 @@ impl Calc {
     /// that failed (no network, say) it waits before the next.
     fn refresh_stale_rates(&mut self, cx: &mut Context<Self>) {
         let tried_lately = self.rates_tried.is_some_and(|t| t.elapsed() < RATES_RETRY);
-        if !tried_lately && self.engine.rates_stale() {
+        if !tried_lately && online_rates() && self.engine.rates_stale() {
             self.refresh_rates(true, cx);
         }
+    }
+
+    /// Turns online exchange rates on or off (Settings › Exchange rates).
+    /// Turned on, stale rates are fetched straight away.
+    pub(super) fn set_online_rates(&mut self, on: bool, cx: &mut Context<Self>) {
+        crate::conf::set(&[("online_rates", if on { "on" } else { "off" }.into())]);
+        if on && self.engine.rates_stale() {
+            self.refresh_rates(false, cx);
+        }
+        cx.notify();
     }
 
     /// `quiet` leaves the status bar alone (a refresh nobody asked for).

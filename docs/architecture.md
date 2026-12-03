@@ -165,6 +165,10 @@ macOS, Windows 10 and later, and nearly every Linux distribution. A small
 JSON reader (`json.rs`) parses the responses. Rates are cached as plain text
 in `rates.txt`.
 
+The desktop app refreshes rates when they are more than 12 hours old,
+unless `online_rates = off` in app.conf (Settings › Exchange rates). The
+CLI downloads them only with `--update-rates`.
+
 ## Desktop app
 
 `reckon-app` is one GPUI view (`calc.rs`):

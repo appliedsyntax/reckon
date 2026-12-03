@@ -18,6 +18,12 @@ OutputBaseFilename=Reckon-{#AppVersion}-windows-x64-setup
 SetupIconFile=reckon.ico
 UninstallDisplayIcon={app}\reckon.ico
 LicenseFile={#StageDir}\LICENSE.txt
+; What Reckon downloads and how to turn it off, shown before installing.
+InfoBeforeFile=privacy.txt
+; File details Windows shows, and that code signing checks.
+VersionInfoProductName=Reckon
+VersionInfoVersion={#AppVersion}
+VersionInfoDescription=Reckon installer
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequiredOverridesAllowed=dialog

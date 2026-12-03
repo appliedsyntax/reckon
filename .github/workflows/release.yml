@@ -63,13 +63,75 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: linux, path: dist/* }
 
+  # Code signing through SignPath (see docs/code-signing-policy.md). It runs
+  # once the repository variables SIGNPATH_ORGANIZATION_ID and
+  # SIGNPATH_PROJECT_SLUG and the secret SIGNPATH_API_TOKEN are set;
+  # until then the files are built unsigned, as before. Each signing request
+  # waits for an approver to accept it in SignPath.
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      # SignPath fetches the unsigned files from this run's artifacts.
+      actions: read
+    env:
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: cargo test --locked -p reckon-core
-      - shell: pwsh
-        run: packaging/windows/build.ps1
+      - name: Build the programs
+        shell: pwsh
+        run: packaging/windows/build.ps1 -Step build
+
+      # Sign Reckon.exe and bin\reckon.exe before they are packed.
+      - name: Upload the unsigned programs
+        if: env.SIGN == 'true'
+        id: unsigned-programs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-unsigned-programs
+          path: |
+            target/package-windows/Reckon/Reckon.exe
+            target/package-windows/Reckon/bin/reckon.exe
+      - name: Sign the programs
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.unsigned-programs.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: target/package-windows/Reckon
+
+      - name: Pack the zip and the installer
+        shell: pwsh
+        run: packaging/windows/build.ps1 -Step package
+
+      - name: Upload the unsigned installer
+        if: env.SIGN == 'true'
+        id: unsigned-installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-unsigned-installer
+          path: dist/*-setup.exe
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: dist
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: windows, path: dist/* }
 

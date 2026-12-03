@@ -77,6 +77,9 @@ earlier, right-click the app and choose Open instead). Packages for Windows, Lin
 Android and the iOS simulator are on the
 [releases page](https://github.com/appliedsyntax/reckon/releases).
 
+Reckon keeps itself up to date: once a day it checks for a new version, and
+on macOS and Windows installs it with one click.
+
 ## Build from source
 
 ```bash
@@ -118,6 +121,21 @@ and [Packaging](docs/packaging.md) to build the `.dmg`, `.apk`, iOS app,
 - [Building](docs/building.md): toolchain and per-platform setup
 - [Packaging](docs/packaging.md): installers and packages for every platform
 - [Licensing](docs/licensing.md): release checklist for the MIT license
+- [Privacy policy](PRIVACY.md): what Reckon downloads, and how to turn it off
+- [Code signing policy](docs/code-signing-policy.md): how the Windows files are signed
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org). Who builds,
+reviews and approves signed releases is set out in the
+[code signing policy](docs/code-signing-policy.md).
+
+## Privacy
+
+Reckon collects no personal data. It downloads exchange rates and checks
+for updates; both can be turned off in Settings. See the
+[privacy policy](PRIVACY.md).
 
 ## License
 

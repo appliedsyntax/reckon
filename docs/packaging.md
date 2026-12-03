@@ -109,8 +109,48 @@ adb install dist/Reckon-0.6.0-android.apk
 - The `.exe` files have no embedded icon; the shortcuts and installer use
   `reckon.ico`. Embedding the icon needs a resource step (for example
   `rc.exe` from a `build.rs`).
-- Windows SmartScreen warns about unsigned installers. Sign them with an
-  Authenticode certificate (`signtool sign`) before distributing.
+- The installer shows `packaging/windows/privacy.txt` (what Reckon
+  downloads and how to turn it off) before installing.
+- Unsigned files are blocked outright by Windows 11's Smart App Control and
+  warned about by SmartScreen. Signing is planned through SignPath
+  Foundation's free program for open-source projects; see
+  [Code signing (Windows)](#code-signing-windows).
+
+### Code signing (Windows)
+
+The [code signing policy](code-signing-policy.md) states who builds,
+reviews and approves signed releases. The release workflow already has the
+signing steps; they run once SignPath is set up. Until then Windows files
+are built unsigned, as before.
+
+Each release then makes two signing requests, and each waits (up to two
+hours) for an approver to accept it on signpath.io: first `Reckon.exe` and
+`bin\reckon.exe`, before they are packed, then the installer. The zip
+holds the signed programs.
+
+Setting it up, once SignPath Foundation has approved the project:
+
+1. **Turn on two-factor authentication** for everyone in the code signing
+   roles, on GitHub and SignPath (GitHub: require it for the organization).
+2. **Install the SignPath GitHub App** on this repository, and add the
+   predefined "GitHub.com" trusted build system to the SignPath project.
+3. **In the SignPath project,** create:
+   - a signing policy with the slug `release-signing`, with the approvers
+     from the policy;
+   - an artifact configuration `programs`: a zip holding `Reckon.exe` and
+     `bin/reckon.exe`, each signed with Authenticode;
+   - an artifact configuration `installer`: a zip holding one
+     `Reckon-*-windows-x64-setup.exe`, signed with Authenticode.
+   Both restrict the file metadata to product name `Reckon` and the
+   release's version, as SignPath requires.
+4. **Give the programs that metadata.** The installer has it (set in
+   `reckon.iss`), but `Reckon.exe` and `reckon.exe` have no version
+   resource yet. Add one (product name and version, and the icon while at
+   it) through a `build.rs` resource step before the first signed release.
+5. **In this repository's settings,** add the variables
+   `SIGNPATH_ORGANIZATION_ID` and `SIGNPATH_PROJECT_SLUG` and the secret
+   `SIGNPATH_API_TOKEN` (a SignPath user with submitter rights). The next
+   tagged release is signed.
 
 ## Homebrew
 

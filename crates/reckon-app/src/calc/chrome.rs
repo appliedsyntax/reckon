@@ -758,6 +758,8 @@ impl Calc {
                 .on_click(move |_: &ClickEvent, _, cx: &mut App| cx.open_url(&page))
         });
         let auto_update = update::automatic();
+        let online_rates = super::online_rates();
+        let rates_label = self.rates_label();
 
         let mods = if cfg!(target_os = "macos") {
             "⌘"
@@ -858,6 +860,20 @@ impl Calc {
             .when_some(panel.note.clone(), |d, note| {
                 d.child(div().text_color(t.muted).text_size(px(11.)).child(note))
             })
+            .child(heading("EXCHANGE RATES"))
+            .child(
+                row("Update rates online").child(
+                    switch("rates-switch", online_rates).on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| this.set_online_rates(!online_rates, cx),
+                    )),
+                ),
+            )
+            .child(
+                div()
+                    .text_color(t.muted)
+                    .text_size(px(11.))
+                    .child(format!("Twice a day from ExchangeRate-API and CoinGecko. Off, Reckon keeps the rates it has. {rates_label}.")),
+            )
             .child(heading("UPDATES"))
             .child(
                 div()

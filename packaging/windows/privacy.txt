@@ -1,0 +1,13 @@
+Reckon and your privacy
+
+Reckon does not collect personal data. It has no accounts, no analytics and no crash reporting. Your sheets and settings stay on this computer.
+
+Reckon downloads two things on its own. Nothing about you or your sheets is sent:
+
+- Exchange rates, from ExchangeRate-API (open.er-api.com) and CoinGecko (api.coingecko.com), when the saved rates are more than 12 hours old. Turn off in Settings > Exchange rates.
+
+- A check for a new version of Reckon, from GitHub (api.github.com), once a day. Turn off in Settings > Updates.
+
+Like any web request, these show the service your computer's IP address.
+
+Full privacy policy: https://github.com/appliedsyntax/reckon/blob/main/PRIVACY.md

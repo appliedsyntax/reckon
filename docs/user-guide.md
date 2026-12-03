@@ -542,6 +542,9 @@ it. Changes apply at once and are saved.
   macOS it works straight away; on Windows it applies after a restart.
 - **Start Reckon at login (macOS):** Reckon starts in the menu bar when you
   log in, without opening a window, so the quick calc shortcut always works.
+- **Exchange rates:** Update rates online fetches fresh rates when the saved
+  ones are more than 12 hours old. Turned off, Reckon keeps the rates it
+  has (or its built-in ones) and makes no request for them.
 - **Updates:** see Updates below.
 - **About:** the version, the license and links to the guide and the
   third-party notices. Reckon › About Reckon opens Settings here.
